@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CalmLearn Study Pal</title>
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --card: #ffffff;
+      --text: #1e2923;
+      --muted: #5a6960;
+      --accent: #2f6f5e;
+      --border: #d5dfd9;
+      --font-scale: 1;
+    }
+    body[data-theme="warm-sand"] {
+      --bg: #f7f3eb;
+      --card: #fffdf8;
+      --text: #2c261f;
+      --muted: #6d6255;
+      --accent: #8a5a2b;
+      --border: #e3dac9;
+    }
+    body[data-theme="soft-slate"] {
+      --bg: #eef2f6;
+      --card: #ffffff;
+      --text: #1d2733;
+      --muted: #556578;
+      --accent: #3b5f8a;
+      --border: #d2dce6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: calc(16px * var(--font-scale));
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1, h2 { margin: 0 0 10px; font-size: 1.2rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, textarea, button {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      width: 100%;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .chat-box {
+      display: grid;
+      gap: 10px;
+      max-height: 360px;
+      overflow-y: auto;
+      margin-bottom: 12px;
+    }
+    .msg {
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+    }
+    .msg.user { background: var(--bg); }
+    .msg.assistant { background: var(--card); }
+    .status { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body data-theme="calm-sage">
+  <div class="wrap">
+    <div class="card">
+      <h1>CalmLearn Study Pal</h1>
+      <div class="row">
+        <select id="themeSelect" style="max-width: 200px;">
+          <option value="calm-sage">Calm Sage</option>
+          <option value="warm-sand">Warm Sand</option>
+          <option value="soft-slate">Soft Slate</option>
+        </select>
+        <select id="fontSelect" style="max-width: 160px;">
+          <option value="1">Font 100%</option>
+          <option value="1.15">Font 115%</option>
+          <option value="1.3">Font 130%</option>
+        </select>
+        <button class="secondary" id="syncQueueBtn" type="button">Offline Queue Sync</button>
+      </div>
+      <div class="status" id="statusText">तैयार</div>
+    </div>
+
+    <div class="card">
+      <h2>Study Pal Chat</h2>
+      <div class="chat-box" id="chatBox"></div>
+      <div class="row">
+        <input id="promptInput" placeholder="अपना सवाल यहाँ लिखें..." />
+        <button id="sendBtn" type="button">भेजें</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Caregiver PIN & IEP Profile</h2>
+      <div class="row" style="margin-bottom: 10px;">
+        <input id="pinInput" type="password" placeholder="Caregiver PIN" style="max-width: 200px;" />
+        <button id="verifyPinBtn" type="button">PIN Verify</button>
+      </div>
+      <div class="row" style="margin-bottom: 10px;">
+        <input id="learnerName" placeholder="Learner Name" />
+        <input id="gradeLevel" placeholder="Grade / Class" />
+      </div>
+      <textarea id="accommodations" placeholder="Accommodations (e.g. short steps, extra time)"></textarea>
+      <div class="row" style="margin-top: 10px;">
+        <button id="saveProfileBtn" type="button">Save Profile</button>
+        <button class="secondary" id="alertBtn" type="button">Send Break Alert</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QUEUE_KEY = "calmlearn_offline_queue_v1";
+    const history = [];
+
+    const themeSelect = document.getElementById("themeSelect");
+    const fontSelect = document.getElementById("fontSelect");
+    const statusText = document.getElementById("statusText");
+    const chatBox = document.getElementById("chatBox");
+    const promptInput = document.getElementById("promptInput");
+
+    themeSelect.addEventListener("change", () => {
+      document.body.dataset.theme = themeSelect.value;
+    });
+    fontSelect.addEventListener("change", () => {
+      document.documentElement.style.setProperty("--font-scale", fontSelect.value);
+    });
+
+    function addMsg(role, text) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function getQueue() {
+      try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); }
+      catch { return []; }
+    }
+    function setQueue(items) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    }
+
+    async function sendPrompt() {
+      const prompt = promptInput.value.trim();
+      if (!prompt) return;
+      promptInput.value = "";
+      addMsg("user", prompt);
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile_id: "default", prompt, history })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Chat error");
+        addMsg("assistant", data.reply);
+        history.push({ role: "user", content: prompt }, { role: "assistant", content: data.reply });
+        statusText.textContent = "जवाब मिल गया";
+      } catch (err) {
+        const q = getQueue();
+        q.push({ prompt, savedAt: Date.now() });
+        setQueue(q);
+        addMsg("assistant", "ऑफ़लाइन/नेटवर्क समस्या: सवाल ऑफ़लाइन क्यू में सेव कर दिया गया है।");
+        statusText.textContent = `Offline Queue में ${q.length} आइटम`;
+      }
+    }
+
+    document.getElementById("sendBtn").addEventListener("click", sendPrompt);
+    promptInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendPrompt(); });
+
+    document.getElementById("syncQueueBtn").addEventListener("click", async () => {
+      const q = getQueue();
+      if (!q.length) {
+        statusText.textContent = "Offline Queue खाली है";
+        return;
+      }
+      const remaining = [];
+      for (const item of q) {
+        try {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile_id: "default", prompt: item.prompt, history })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail);
+          addMsg("assistant", data.reply);
+        } catch {
+          remaining.push(item);
+        }
+      }
+      setQueue(remaining);
+      statusText.textContent = `Sync पूरा: ${remaining.length} बाकी`;
+    });
+
+    document.getElementById("verifyPinBtn").addEventListener("click", async () => {
+      const pin = document.getElementById("pinInput").value.trim();
+      const res = await fetch("/api/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin })
+      });
+      const data = await res.json();
+      statusText.textContent = res.ok ? "PIN Verified" : (data.detail || "PIN Failed");
+    });
+
+    document.getElementById("saveProfileBtn").addEventListener("click", async () => {
+      const pin = document.getElementById("pinInput").value.trim();
+      const headers = { "Content-Type": "application/json" };
+      if (pin) headers["X-Caregiver-Pin"] = pin;
+
+      const res = await fetch("/api/profile", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          profile_id: "default",
+          learner_name: document.getElementById("learnerName").value.trim() || "Learner",
+          grade_level: document.getElementById("gradeLevel").value.trim(),
+          sensory_theme: themeSelect.value,
+          font_scale: parseFloat(fontSelect.value),
+          accommodations: document.getElementById("accommodations").value.trim()
+        })
+      });
+      const data = await res.json();
+      statusText.textContent = res.ok ? "Profile Saved" : (data.detail || "Save Failed");
+    });
+
+    document.getElementById("alertBtn").addEventListener("click", async () => {
+      const res = await fetch("/api/alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile_id: "default",
+          alert_type: "break_requested",
+          message: "Learner requested a calm break."
+        })
+      });
+      statusText.textContent = res.ok ? "Break Alert Sent" : "Alert Failed";
+    });
+  </script>
+</body>
+</html>
